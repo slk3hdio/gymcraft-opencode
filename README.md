@@ -37,7 +37,7 @@ OpenCode 2 服务端命令返回 `Promise<void>`，因此 list、status 和 stop
 
 ## 开发
 
-需要相邻的 `gymcraft-llm` 和 `withme/src/main/typescript`。先构建 SDK 与公共包，再执行：
+需要相邻的 `gymcraft-llm` 仓库（TS 包位于 `gymcraft-llm/packages/typescript`）和 `withme/src/main/typescript`。先构建 SDK 与公共包，再执行：
 
 ```sh
 npm ci

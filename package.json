@@ -38,7 +38,7 @@
     "@types/node": "^22.20.8",
     "esbuild": "^0.27.0",
     "gymcraft": "file:../withme/src/main/typescript",
-    "gymcraft-llm": "file:../gymcraft-llm",
+    "gymcraft-llm": "file:../gymcraft-llm/packages/typescript",
     "typescript": "~5.9.3"
   }
 }
