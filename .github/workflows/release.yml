@@ -140,7 +140,8 @@ jobs:
           if npm view "${PACKAGE_NAME}@${VERSION}" version >/dev/null 2>&1; then
             echo "npm 已存在 ${PACKAGE_NAME}@${VERSION}，跳过重复发布"
           else
-            npm publish "$TARBALL" --access public --provenance
+            # 必须以 ./ 开头，否则 npm 会把相对路径当作 GitHub 仓库规格。
+            npm publish "./$TARBALL" --access public --provenance
           fi
 
       - name: Create or update GitHub Release
