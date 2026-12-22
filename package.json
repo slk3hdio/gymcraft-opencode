@@ -2,6 +2,14 @@
   "name": "gymcraft-opencode",
   "version": "0.1.0",
   "description": "GymCraft OpenCode 2 服务端插件",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slk3hdio/gymcraft-opencode.git"
+  },
+  "homepage": "https://github.com/slk3hdio/gymcraft-opencode#readme",
+  "bugs": {
+    "url": "https://github.com/slk3hdio/gymcraft-opencode/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "exports": {

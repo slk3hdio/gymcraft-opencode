@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    # 推送 v<package.json version> 标签触发发布，例如 v0.1.0。
+    tags: ['v*.*.*']
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout gymcraft-opencode
+        uses: actions/checkout@v4
+
+      # 源码构建依赖相邻的 gymcraft（SDK）与 gymcraft-llm 仓库，CI 统一检出到 deps/ 下。
+      - name: Checkout GymCraft SDK repository
+        uses: actions/checkout@v4
+        with:
+          repository: slk3hdio/gymcraft
+          path: deps/withme
+
+      - name: Checkout gymcraft-llm repository
+        uses: actions/checkout@v4
+        with:
+          repository: slk3hdio/gymcraft-llm
+          path: deps/gymcraft-llm
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            deps/withme/src/main/typescript/package-lock.json
+            deps/gymcraft-llm/packages/typescript/package-lock.json
+
+      # SDK 的 generate 脚本调用 protoc 与 ts-proto 插件生成协议桩。
+      - name: Install protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          protoc --version
+
+      - name: Build GymCraft TypeScript SDK
+        working-directory: deps/withme/src/main/typescript
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build gymcraft-llm TypeScript package
+        working-directory: deps/gymcraft-llm/packages/typescript
+        run: |
+          npm ci
+          npm run build
+
+      # package-lock.json 里的 file:../withme 与 file:../gymcraft-llm 相对仓库根目录的上一级解析。
+      - name: Link local dependencies to sibling directories
+        run: |
+          ln -sfn "$GITHUB_WORKSPACE/deps/withme" "$(dirname "$GITHUB_WORKSPACE")/withme"
+          ln -sfn "$GITHUB_WORKSPACE/deps/gymcraft-llm" "$(dirname "$GITHUB_WORKSPACE")/gymcraft-llm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # tag 必须与 package.json 的 version 完全一致，防止把错误版本发布到 npm。
+      - name: Verify tag matches package.json version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          echo "已校验 tag $GITHUB_REF_NAME 与 package.json 版本 $VERSION 一致"
+
+      - name: Build and test
+        run: npm test
+
+      - name: Pack release tarball and checksum
+        run: |
+          mkdir -p release-assets
+          npm pack --pack-destination release-assets
+          cd release-assets
+          sha256sum ./*.tgz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload release tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: release-assets/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to npm and create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Download release tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: release-assets/
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # 优先使用仓库 secret NPM_TOKEN（首次发布必需）；
+      # 未配置时走 npm OIDC Trusted Publishing（需在 npmjs.com 登记本 workflow）。
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PACKAGE_NAME: gymcraft-opencode
+        run: |
+          npm install --global npm@11
+          npm --version
+          VERSION="${GITHUB_REF_NAME#v}"
+          TARBALL="release-assets/${PACKAGE_NAME}-${VERSION}.tgz"
+          test -f "$TARBALL"
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$HOME/.npmrc"
+            echo "使用 NPM_TOKEN 发布 ${PACKAGE_NAME}@${VERSION}"
+          else
+            echo "未配置 NPM_TOKEN，使用 npm OIDC Trusted Publishing"
+          fi
+          if npm view "${PACKAGE_NAME}@${VERSION}" version >/dev/null 2>&1; then
+            echo "npm 已存在 ${PACKAGE_NAME}@${VERSION}，跳过重复发布"
+          else
+            npm publish "$TARBALL" --access public --provenance
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TITLE="gymcraft-opencode ${GITHUB_REF_NAME}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* --title "$TITLE" --generate-notes
+          fi
+
+      - name: Write job summary
+        env:
+          PACKAGE_NAME: gymcraft-opencode
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          {
+            echo "### ${PACKAGE_NAME} ${VERSION}"
+            echo ""
+            echo "- npm: https://www.npmjs.com/package/${PACKAGE_NAME}/v/${VERSION}"
+            echo "- GitHub Release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          } >> "$GITHUB_STEP_SUMMARY"
