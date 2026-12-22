@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    # 推送 v<package.json version> 标签触发发布，例如 v0.1.0。
+    # 推送 v<package.json version> 标签触发发布，例如 v0.1.2。
     tags: ['v*.*.*']
 
 concurrency:
@@ -16,60 +16,20 @@ jobs:
   build:
     name: Build, test and pack
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       - name: Checkout gymcraft-opencode
         uses: actions/checkout@v4
-
-      # 源码构建依赖相邻的 gymcraft（SDK）与 gymcraft-llm 仓库，CI 统一检出到 deps/ 下。
-      - name: Checkout GymCraft SDK repository
-        uses: actions/checkout@v4
-        with:
-          repository: slk3hdio/gymcraft
-          path: deps/withme
-
-      - name: Checkout gymcraft-llm repository
-        uses: actions/checkout@v4
-        with:
-          repository: slk3hdio/gymcraft-llm
-          path: deps/gymcraft-llm
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            deps/withme/src/main/typescript/package-lock.json
-            deps/gymcraft-llm/packages/typescript/package-lock.json
+          cache-dependency-path: package-lock.json
 
-      # SDK 的 generate 脚本调用 protoc 与 ts-proto 插件生成协议桩。
-      - name: Install protoc
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-          protoc --version
-
-      - name: Build GymCraft TypeScript SDK
-        working-directory: deps/withme/src/main/typescript
-        run: |
-          npm ci
-          npm run build
-
-      - name: Build gymcraft-llm TypeScript package
-        working-directory: deps/gymcraft-llm/packages/typescript
-        run: |
-          npm ci
-          npm run build
-
-      # package-lock.json 里的 file:../withme 与 file:../gymcraft-llm 相对仓库根目录的上一级解析。
-      - name: Link local dependencies to sibling directories
-        run: |
-          ln -sfn "$GITHUB_WORKSPACE/deps/withme" "$(dirname "$GITHUB_WORKSPACE")/withme"
-          ln -sfn "$GITHUB_WORKSPACE/deps/gymcraft-llm" "$(dirname "$GITHUB_WORKSPACE")/gymcraft-llm"
-
+      # gymcraft 与 gymcraft-llm 均从 npm registry 安装，无需检出或构建相邻仓库。
       - name: Install dependencies
         run: npm ci
 
